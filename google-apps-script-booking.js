@@ -2,9 +2,13 @@ const CALENDAR_ID = "doitupsalon@gmail.com";
 const OWNER_EMAIL = "doitupsalon@gmail.com";
 const SENDER_EMAIL = "hello@doitupsalon.com";
 const SALON_NAME = "DO IT UP Unisex Salon";
+const SALON_LOCATION = "Kshitij Residency, Shop No. B-13, Mayur Colony Rd, Kothrud, Pune, Maharashtra 411038";
+const TIMEZONE = "Asia/Kolkata";
+const TIMEZONE_OFFSET = "+05:30";
 const DEFAULT_HOLD_MINUTES = 60;
 const OPEN_MINUTES = 10 * 60;
-const CLOSE_MINUTES = 21 * 60;
+const LAST_START_MINUTES = 20 * 60 + 30;
+const KEEP_BOOKING_DAYS = 45;
 const CLIENT_SIGNATURE = {
   greeting: "Warm regards,",
   name: SALON_NAME,
@@ -29,17 +33,28 @@ function doPost(e) {
 
   try {
     const booking = JSON.parse(e.postData.contents || "{}");
+
+    // Hidden form field that only bots fill in: pretend success, create nothing.
+    if (booking.website) {
+      return jsonResponse({ ok: true, message: "Booking created." });
+    }
+
     validateBooking(booking);
+    booking.location = SALON_LOCATION;
+    booking.timezone = TIMEZONE;
+    const whatsappUrl = String(booking.whatsappUrl || "").indexOf("https://wa.me/") === 0 ? booking.whatsappUrl : "";
 
     const calendar = CalendarApp.getCalendarById(CALENDAR_ID);
     if (!calendar) {
       throw new Error("Calendar not found. Check CALENDAR_ID.");
     }
 
-    const start = new Date(booking.start);
-    const end = booking.end ? new Date(booking.end) : new Date(start.getTime() + DEFAULT_HOLD_MINUTES * 60 * 1000);
+    purgeOldBookings();
+
+    const start = getStartDate(booking);
+    const end = new Date(start.getTime() + DEFAULT_HOLD_MINUTES * 60 * 1000);
     const token = Utilities.getUuid();
-    const acceptUrl = getActionUrl(booking, "accept", token);
+    const acceptUrl = getActionUrl("accept", token);
     const conflictingEvents = calendar.getEvents(start, end).filter((event) => {
       const eventStart = event.getStartTime();
       const eventEnd = event.getEndTime();
@@ -63,8 +78,7 @@ function doPost(e) {
       "Owner action:",
       `Accept and send client confirmation: ${acceptUrl}`,
       booking.message ? `Message: ${booking.message}` : "",
-      booking.whatsappUrl ? `WhatsApp copy: ${booking.whatsappUrl}` : "",
-      booking.source ? `Source: ${booking.source}` : ""
+      whatsappUrl ? `WhatsApp copy: ${whatsappUrl}` : ""
     ].filter(Boolean).join("\n");
 
     const event = calendar.createEvent(
@@ -73,7 +87,7 @@ function doPost(e) {
       end,
       {
         description,
-        location: booking.location || ""
+        location: SALON_LOCATION
       }
     );
 
@@ -94,7 +108,7 @@ function doPost(e) {
       "Adjust the event duration manually before sending confirmation to the client.",
       ...(conflictWarning ? ["", "Conflict warning:", conflictWarning] : []),
       booking.message ? `Message: ${booking.message}` : "",
-      booking.whatsappUrl ? `WhatsApp copy: ${booking.whatsappUrl}` : "",
+      whatsappUrl ? `WhatsApp copy: ${whatsappUrl}` : "",
       "",
       `Calendar event: ${event.getId()}`,
       "",
@@ -114,15 +128,21 @@ function doPost(e) {
       `<li><strong>Service:</strong> ${escapeHtml(booking.service)}</li>`,
       `<li><strong>Date:</strong> ${escapeHtml(booking.date)}</li>`,
       `<li><strong>Time:</strong> ${escapeHtml(booking.time)}</li>`,
+      booking.message ? `<li><strong>Message:</strong> ${escapeHtml(booking.message)}</li>` : "",
       "</ul>",
       "<p>Adjust the calendar event duration if needed, then click Accept to email the client.</p>",
-      `<p><a href="${acceptUrl}" style="display:inline-block;padding:12px 18px;background:#14120f;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:700;">Accept appointment</a></p>`,
-      booking.whatsappUrl ? `<p><a href="${booking.whatsappUrl}">Open WhatsApp copy</a></p>` : ""
+      `<p><a href="${escapeHtml(acceptUrl)}" style="display:inline-block;padding:12px 18px;background:#14120f;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:700;">Accept appointment</a></p>`,
+      whatsappUrl ? `<p><a href="${escapeHtml(whatsappUrl)}">Open WhatsApp copy</a></p>` : ""
     ].filter(Boolean).join("");
 
     PropertiesService.getScriptProperties().setProperty(`booking:${token}`, JSON.stringify({
       eventId: event.getId(),
-      booking,
+      booking: {
+        name: booking.name,
+        phone: booking.phone,
+        email: booking.email || "",
+        service: booking.service
+      },
       accepted: false,
       createdAt: new Date().toISOString()
     }));
@@ -145,6 +165,17 @@ function doPost(e) {
 }
 
 function acceptBooking(token) {
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+
+  try {
+    return acceptBookingLocked(token);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function acceptBookingLocked(token) {
   if (!token) {
     return htmlResponse("Missing booking token.", "Please open the accept link from the owner email or calendar event.");
   }
@@ -171,23 +202,27 @@ function acceptBooking(token) {
     return htmlResponse("Calendar event not found.", "The request exists, but its calendar hold could not be found.");
   }
 
-  if (!booking.email) {
-    return htmlResponse("Accepted in calendar.", "The calendar request exists, but no client email was provided. Please confirm by phone or WhatsApp.");
-  }
-
   event.setTitle(`[CONFIRMED] ${booking.service} - ${booking.name}`);
   event.setDescription([
     event.getDescription(),
     "",
     `Accepted by owner: ${new Date().toISOString()}`,
-    `Confirmation sent to: ${booking.email}`
+    booking.email ? `Confirmation sent to: ${booking.email}` : "No client email: confirm by phone or WhatsApp."
   ].join("\n"));
+
+  record.accepted = true;
+  record.acceptedAt = new Date().toISOString();
+  store.setProperty(key, JSON.stringify(record));
+
+  if (!booking.email) {
+    return htmlResponse("Appointment accepted.", `No client email was provided. Please confirm with ${booking.name} by phone or WhatsApp: ${booking.phone}.`);
+  }
 
   const start = event.getStartTime();
   const end = event.getEndTime();
-  const dateText = Utilities.formatDate(start, booking.timezone || "Asia/Kolkata", "EEEE, dd MMM yyyy");
-  const startText = Utilities.formatDate(start, booking.timezone || "Asia/Kolkata", "hh:mm a");
-  const endText = Utilities.formatDate(end, booking.timezone || "Asia/Kolkata", "hh:mm a");
+  const dateText = Utilities.formatDate(start, TIMEZONE, "EEEE, dd MMM yyyy");
+  const startText = Utilities.formatDate(start, TIMEZONE, "hh:mm a");
+  const endText = Utilities.formatDate(end, TIMEZONE, "hh:mm a");
 
   const clientBody = [
     `Hi ${booking.name},`,
@@ -196,7 +231,7 @@ function acceptBooking(token) {
     "",
     `Date: ${dateText}`,
     `Time: ${startText} - ${endText}`,
-    `Location: ${booking.location || ""}`,
+    `Location: ${SALON_LOCATION}`,
     "",
     CLIENT_SIGNATURE.greeting,
     CLIENT_SIGNATURE.name,
@@ -214,22 +249,42 @@ function acceptBooking(token) {
       "<ul>",
       `<li><strong>Date:</strong> ${escapeHtml(dateText)}</li>`,
       `<li><strong>Time:</strong> ${escapeHtml(startText)} - ${escapeHtml(endText)}</li>`,
-      `<li><strong>Location:</strong> ${escapeHtml(booking.location || "")}</li>`,
+      `<li><strong>Location:</strong> ${escapeHtml(SALON_LOCATION)}</li>`,
       "</ul>",
       `<p>${escapeHtml(CLIENT_SIGNATURE.greeting)}<br>${escapeHtml(CLIENT_SIGNATURE.name)}<br>${escapeHtml(CLIENT_SIGNATURE.address)}<br>${escapeHtml(CLIENT_SIGNATURE.phone)}</p>`
     ].join("")
   );
 
-  record.accepted = true;
-  record.acceptedAt = new Date().toISOString();
-  store.setProperty(key, JSON.stringify(record));
-
   return htmlResponse("Appointment accepted.", `Confirmation email sent to ${booking.email}.`);
 }
 
-function getActionUrl(booking, action, token) {
-  const baseUrl = booking.endpoint || ScriptApp.getService().getUrl();
-  return `${baseUrl}?action=${encodeURIComponent(action)}&token=${encodeURIComponent(token)}`;
+function getActionUrl(action, token) {
+  return `${ScriptApp.getService().getUrl()}?action=${encodeURIComponent(action)}&token=${encodeURIComponent(token)}`;
+}
+
+function getStartDate(booking) {
+  return new Date(`${booking.date}T${booking.time}:00${TIMEZONE_OFFSET}`);
+}
+
+// Script properties hold at most 500 KB, so drop booking records once they are old.
+function purgeOldBookings() {
+  const store = PropertiesService.getScriptProperties();
+  const cutoff = Date.now() - KEEP_BOOKING_DAYS * 24 * 60 * 60 * 1000;
+  const properties = store.getProperties();
+
+  Object.keys(properties).forEach((key) => {
+    if (key.indexOf("booking:") !== 0) {
+      return;
+    }
+
+    try {
+      if (new Date(JSON.parse(properties[key]).createdAt).getTime() < cutoff) {
+        store.deleteProperty(key);
+      }
+    } catch (error) {
+      store.deleteProperty(key);
+    }
+  });
 }
 
 function buildConflictWarning(conflictingEvents) {
@@ -239,7 +294,7 @@ function buildConflictWarning(conflictingEvents) {
   ];
 
   conflictingEvents.forEach((event, index) => {
-    const timeZone = "Asia/Kolkata";
+    const timeZone = TIMEZONE;
     const start = Utilities.formatDate(event.getStartTime(), timeZone, "dd MMM yyyy, hh:mm a");
     const end = Utilities.formatDate(event.getEndTime(), timeZone, "hh:mm a");
     lines.push(`${index + 1}. ${event.getTitle()} (${start} - ${end})`);
@@ -267,22 +322,39 @@ function sendSalonEmail(to, subject, body, htmlBody) {
 }
 
 function validateBooking(booking) {
-  const required = ["name", "phone", "service", "date", "time", "start"];
+  const required = ["name", "phone", "service", "date", "time"];
   required.forEach((field) => {
     if (!booking[field]) {
       throw new Error(`Missing field: ${field}`);
     }
   });
 
-  const start = new Date(booking.start);
-  const end = booking.end ? new Date(booking.end) : new Date(start.getTime() + DEFAULT_HOLD_MINUTES * 60 * 1000);
+  ["name", "phone", "email", "service", "offer"].forEach((field) => {
+    if (String(booking[field] || "").length > 120) {
+      throw new Error(`Field too long: ${field}`);
+    }
+  });
 
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
+  if (String(booking.message || "").length > 1000) {
+    throw new Error("Message is too long.");
+  }
+
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(booking.date) || !/^\d{2}:\d{2}$/.test(booking.time)) {
+    throw new Error("Invalid booking date or time.");
+  }
+
+  const start = getStartDate(booking);
+
+  if (Number.isNaN(start.getTime())) {
     throw new Error("Invalid booking time.");
   }
 
   if (!isWithinOpenHours(booking.time)) {
     throw new Error("Selected time is outside salon hours.");
+  }
+
+  if (start.getTime() < Date.now()) {
+    throw new Error("Selected time has already passed.");
   }
 }
 
@@ -296,7 +368,7 @@ function isWithinOpenHours(time) {
   }
 
   const value = hours * 60 + minutes;
-  return value >= OPEN_MINUTES && value <= CLOSE_MINUTES;
+  return value >= OPEN_MINUTES && value <= LAST_START_MINUTES;
 }
 
 function jsonResponse(payload) {

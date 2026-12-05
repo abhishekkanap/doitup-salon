@@ -5,6 +5,7 @@
   --panel-2: #1e1915;
   --copper: #c45f2c;
   --copper-2: #e27a3d;
+  --copper-deep: #a9491d;
   --gold: #d6ad63;
   --paper: #f6efe6;
   --muted: #b7aaa0;
@@ -247,7 +248,7 @@ section {
 }
 
 .site-nav .nav-cta {
-  background: var(--copper);
+  background: var(--copper-deep);
   color: #fff;
   box-shadow: 0 12px 30px rgba(196, 95, 44, 0.34);
 }
@@ -351,7 +352,7 @@ h4 {
   min-height: 60px;
   padding: 0 30px;
   border-radius: 999px;
-  background: var(--copper);
+  background: var(--copper-deep);
   color: var(--paper);
   font-size: 0.76rem;
   font-weight: 950;
@@ -456,7 +457,7 @@ h4 {
 
 .hero-media {
   z-index: -3;
-  background: url("assets/hero-salon.jpg") center/cover;
+  background: url("assets/hero-salon.webp") center/cover;
   filter: saturate(0.7) contrast(1.18) brightness(0.58);
   transform: scale(1.06);
   animation: heroDrift 16s ease-in-out infinite alternate;
@@ -839,6 +840,86 @@ h4 {
   align-self: start;
   color: var(--gold);
   font-size: 1.05rem;
+}
+
+.offers {
+  background:
+    radial-gradient(circle at 12% 0%, rgba(214, 173, 99, 0.14), transparent 40%),
+    linear-gradient(180deg, var(--ink), #100d0c);
+}
+
+.offers .section-heading .button {
+  flex: 0 0 auto;
+}
+
+.offer-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.offer-card {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 14px;
+  padding: 28px 24px 24px;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(30, 25, 21, 0.96), rgba(13, 11, 10, 0.98));
+  box-shadow: var(--shadow);
+}
+
+.offer-card-highlight {
+  border-color: rgba(226, 122, 61, 0.55);
+  background: linear-gradient(160deg, rgba(196, 95, 44, 0.22), rgba(13, 11, 10, 0.98) 70%);
+}
+
+.offer-tag {
+  margin: 0;
+  color: var(--gold);
+  font-family: Impact, "Arial Narrow", "Franklin Gothic Condensed", sans-serif;
+  font-size: clamp(2.6rem, 4.4vw, 3.6rem);
+  font-weight: 900;
+  line-height: 0.9;
+  text-transform: uppercase;
+}
+
+.offer-card-highlight .offer-tag {
+  color: var(--copper-2);
+}
+
+.offer-card h3 {
+  line-height: 1.05;
+}
+
+.offer-card p:not(.offer-tag) {
+  margin: 0;
+  color: var(--smoke);
+}
+
+.offer-card .button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.offer-note {
+  margin: 28px 0 0;
+  color: var(--muted);
+  text-align: center;
+}
+
+.offer-note a {
+  color: var(--gold);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.form-trap {
+  position: absolute;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
 }
 
 .about {
@@ -1436,7 +1517,8 @@ textarea:focus {
     display: none;
   }
 
-  .service-grid {
+  .service-grid,
+  .offer-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
@@ -1575,7 +1657,8 @@ textarea:focus {
     margin-bottom: 72px;
   }
 
-  .service-grid {
+  .service-grid,
+  .offer-grid {
     grid-template-columns: 1fr;
   }
 

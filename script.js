@@ -21,7 +21,7 @@ const salon = {
   timezoneOffset: "+05:30",
   defaultHoldMinutes: 60,
   openMinutes: 10 * 60,
-  closeMinutes: 21 * 60,
+  lastStartMinutes: 20 * 60 + 30,
   location: "Kshitij Residency, Shop No. B-13, Mayur Colony Rd, Kothrud, Pune, Maharashtra 411038"
 };
 
@@ -33,7 +33,7 @@ syncHeader();
 yearText.textContent = String(new Date().getFullYear());
 window.addEventListener("scroll", syncHeader, { passive: true });
 
-document.querySelectorAll(".section-heading, .service-card, .menu-board, .about-image, .about-copy, .insta-card, .booking-copy, .booking-form, .contact-details, .map-wrap").forEach((element) => {
+document.querySelectorAll(".section-heading, .offer-card, .service-card, .menu-board, .about-image, .about-copy, .insta-card, .booking-copy, .booking-form, .contact-details, .map-wrap").forEach((element) => {
   element.classList.add("reveal");
 });
 
@@ -87,6 +87,15 @@ const scrollGallery = (direction) => {
 galleryPrev.addEventListener("click", () => scrollGallery(-1));
 galleryNext.addEventListener("click", () => scrollGallery(1));
 
+document.querySelectorAll("[data-offer]").forEach((button) => {
+  button.addEventListener("click", () => {
+    form.elements.offer.value = button.dataset.offer;
+    if (button.dataset.offerService) {
+      form.elements.service.value = button.dataset.offerService;
+    }
+  });
+});
+
 navToggle.addEventListener("click", () => {
   const isOpen = nav.classList.toggle("is-open");
   navToggle.setAttribute("aria-expanded", String(isOpen));
@@ -134,7 +143,9 @@ const getBookingData = () => {
     service: data.get("service") || "",
     date: data.get("date") || "",
     time: data.get("time") || "",
-    message: data.get("message") || ""
+    offer: data.get("offer") || "",
+    message: data.get("message") || "",
+    website: data.get("website") || ""
   };
 };
 
@@ -144,6 +155,7 @@ const getBookingMessage = (booking) => [
   `Phone: ${booking.phone}`,
   booking.email ? `Email: ${booking.email}` : "",
   `Service: ${booking.service}`,
+  booking.offer ? `Offer: ${booking.offer}` : "",
   `Date: ${booking.date}`,
   `Time: ${booking.time}`,
   booking.message ? `Message: ${booking.message}` : ""
@@ -165,11 +177,15 @@ const getTimeMinutes = (time) => {
 
 const isWithinOpenHours = (time) => {
   const minutes = getTimeMinutes(time);
-  return minutes >= salon.openMinutes && minutes <= salon.closeMinutes;
+  return minutes >= salon.openMinutes && minutes <= salon.lastStartMinutes;
 };
+
+const isInFuture = (booking) => new Date(formatOffsetDate(booking.date, booking.time)) > new Date();
 
 const getBookingPayload = (booking) => ({
   ...booking,
+  // The offer goes in the message too, so it shows in the owner email of any script version.
+  message: [booking.offer ? `Offer: ${booking.offer}` : "", booking.message].filter(Boolean).join("\n"),
   start: formatOffsetDate(booking.date, booking.time),
   end: formatOffsetDate(booking.date, booking.time, salon.defaultHoldMinutes),
   timezone: salon.timezone,
@@ -177,7 +193,6 @@ const getBookingPayload = (booking) => ({
   defaultHoldMinutes: salon.defaultHoldMinutes,
   whatsappMessage: getBookingMessage(booking),
   whatsappUrl: getWhatsappUrl(booking),
-  endpoint: form.dataset.bookingEndpoint.trim(),
   source: window.location.href
 });
 
@@ -191,7 +206,7 @@ const dateInput = form.querySelector('input[name="date"]');
 const timeInput = form.querySelector('input[name="time"]');
 dateInput.min = `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`;
 timeInput.min = "10:00";
-timeInput.max = "21:00";
+timeInput.max = "20:30";
 form.addEventListener("input", updateWhatsappConfirm);
 form.addEventListener("change", updateWhatsappConfirm);
 updateWhatsappConfirm();
@@ -204,8 +219,17 @@ form.addEventListener("submit", (event) => {
   const whatsappUrl = getWhatsappUrl(booking);
   whatsappConfirm.href = whatsappUrl;
 
+  if (booking.website) {
+    return;
+  }
+
   if (!isWithinOpenHours(booking.time)) {
-    statusText.textContent = "Please choose a valid appointment time.";
+    statusText.textContent = "Please choose a time between 10:00 AM and 8:30 PM.";
+    return;
+  }
+
+  if (!isInFuture(booking)) {
+    statusText.textContent = "That time has already passed. Please choose a later time.";
     return;
   }
 
@@ -213,15 +237,23 @@ form.addEventListener("submit", (event) => {
     submitButton.disabled = true;
     statusText.textContent = "Booking your appointment...";
 
+    // A text/plain body keeps this a simple request, so Apps Script can answer it with CORS.
     fetch(endpoint, {
       method: "POST",
-      mode: "no-cors",
       body: JSON.stringify(getBookingPayload(booking))
-    }).then(() => {
+    }).then((response) => response.json()).then((result) => {
+      if (!result.ok) {
+        statusText.textContent = `Sorry, the request could not be booked (${result.message}). Please send it on WhatsApp instead.`;
+        whatsappConfirm.classList.remove("is-hidden");
+        return;
+      }
+
       statusText.textContent = `Thank you, ${name}. Your appointment request was sent to the salon. The owner will review it and send confirmation after accepting.`;
       whatsappConfirm.classList.remove("is-hidden");
+      form.reset();
     }).catch(() => {
-      statusText.textContent = "Sorry, booking could not be sent. Please try WhatsApp or call the salon.";
+      statusText.textContent = "Sorry, we could not confirm the request was received. Please send it on WhatsApp or call the salon.";
+      whatsappConfirm.classList.remove("is-hidden");
     }).finally(() => {
       submitButton.disabled = false;
     });
@@ -229,20 +261,8 @@ form.addEventListener("submit", (event) => {
     return;
   }
 
-  const bookingText = [
-    "Hello DO IT UP, I want to book an appointment.",
-    `Name: ${name}`,
-    `Phone: ${booking.phone}`,
-    booking.email ? `Email: ${booking.email}` : "",
-    `Service: ${booking.service}`,
-    `Preferred date: ${booking.date}`,
-    `Preferred time: ${booking.time}`,
-    booking.message ? `Message: ${booking.message}` : ""
-  ].filter(Boolean).join("\n");
-
-  window.open(`https://wa.me/${salon.phone}?text=${encodeURIComponent(bookingText)}`, "_blank", "noopener");
-  statusText.textContent = `Thank you, ${name}. Connect the booking endpoint to add this directly to the salon calendar and email.`;
-  updateWhatsappConfirm();
+  window.open(whatsappUrl, "_blank", "noopener");
+  statusText.textContent = `Thank you, ${name}. Please send the prepared WhatsApp message to the salon.`;
 });
 
 const provideWebMcpContext = () => {
@@ -263,7 +283,7 @@ const provideWebMcpContext = () => {
           name: "DO IT UP Unisex Salon",
           phone: `+${salon.phone}`,
           whatsapp: `https://wa.me/${salon.phone}`,
-          instagram: "https://www.instagram.com/doitup_salon/",
+          instagram: "https://www.instagram.com/doitup_salon_/",
           address: salon.location
         })
       },
@@ -320,7 +340,7 @@ const fetchInstagramPosts = () => {
                   <svg viewBox="5 5 190 190"><g class="logo-monogram"><g class="logo-lines"><path d="M 72 135 A 45 45 0 1 1 125 137" /><path d="M 93 42 L 93 158 A 62 62 0 0 0 151 82" /></g><g class="logo-dots"><circle cx="151" cy="82" r="4.5" /><circle cx="141" cy="66" r="4.5" /></g></g></svg>
                 </span>
                 <div>
-                  <strong>doitup_salon</strong>
+                  <strong>doitup_salon_</strong>
                   <span>Instagram</span>
                 </div>
               </div>
