@@ -2,6 +2,10 @@
 
 GitHub Pages cannot directly write to Google Calendar because that needs private Google permissions. Use the included Apps Script as the secure Google-side endpoint.
 
+## Updating the deployed script
+
+When `google-apps-script-booking.js` changes, paste the new code into the existing Apps Script project, then click **Deploy** > **Manage deployments**, edit the current web app deployment, choose **Version: New version**, and click **Deploy**. This keeps the same web app URL, so `index.html` does not need to change. Creating a **New deployment** instead gives a new URL that must be pasted into `index.html`.
+
 ## Setup
 
 1. Open Google Apps Script: https://script.google.com/

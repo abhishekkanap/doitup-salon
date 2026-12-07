@@ -16,7 +16,7 @@ Allow: /
 User-agent: Google-Extended
 Allow: /
 
-Content-Signal: ai-train=no, search=yes, ai-input=yes
+Content-Signal: ai-train=yes, search=yes, ai-input=yes
 
-Sitemap: https://www.doitupsalon.com/sitemap.xml
+Sitemap: https://doitupsalon.com/sitemap.xml
 
